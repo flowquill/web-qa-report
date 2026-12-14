@@ -1,11 +1,11 @@
 ---
 name: web-qa-report
-description: 按需求验收 Web、H5 页面和 HTTP JSON 接口，从 Swagger 或 OpenAPI 生成契约用例，执行 UI 截图与 API 断言，输出可复跑工程、CSV、HTML 和 Word 功能测试报告。用于独立验收、回归、复测或根据已有证据重出报告。仅设计时不执行。不适用于压力测试或生产交易。
+description: 按需求验收 Web、H5 页面和 HTTP JSON 接口，从 Swagger 或 OpenAPI 生成契约用例，支持人工登录、多角色隔离、同源只读接口与业务编号传递，执行 UI 截图与 API 断言，输出可复跑工程、CSV、HTML 和 Word 功能测试报告。用于独立验收、回归、复测或根据已有证据重出报告。仅设计时不执行。不适用于压力测试或生产交易。
 ---
 
 # 页面与接口验收
 
-从本文件所在目录运行，以下 qa 指 `python3 scripts/qa.py`（Windows 可用 python）。在技能目录之外建立工程。已有工程优先使用自带的 `engine/qa.py` 复跑，避免重新生成用例。首次执行或升级后使用 `qa doctor`，缺依赖按[环境说明](references/setup.md)执行 `qa setup`。仅做 API 时两条命令都加 `--api`，无需浏览器。不能运行本地命令时如实交付设计和未执行项。
+从本文件所在目录运行，以下 qa 指 `python3 scripts/qa.py`（Windows 可用 python）。在技能目录之外建立工程。已有工程优先使用自带的 `engine/qa.py` 复跑，避免重新生成用例。首次执行或升级后使用 `qa doctor`，缺依赖按[环境说明](references/setup.md)执行 `qa setup`。仅做独立 HTTPX 接口时两条命令都加 `--api`，无需浏览器。不能运行本地命令时如实交付设计和未执行项。
 
 ## 独立制定预期
 
@@ -15,7 +15,8 @@ description: 按需求验收 Web、H5 页面和 HTTP JSON 接口，从 Swagger �
 
 - 只有页面时按[页面计划](references/plan.md)使用 `qa init "<新工程>" --url "<干净地址>"`，H5 加 `--mobile`。含参数的地址通过 QA_URL 提供。配置遮盖项和必要域名，再用 `qa probe "<工程>"` 确认就绪信号、登录态和稳定选择器。
 - 有接口文档时按[接口计划](references/api.md)导入本地 Swagger 或 OpenAPI。由助手核对草案，补齐测试值、异常场景及业务断言。手写接口说明也可用 init 建空工程。目标来自用户给定的测试环境，不自动使用文档中的服务器。
-- 两者都需要时只建一个工程，分别添加 driver 为 api 和 ui 的用例。各自运行、共同出报告。禁止把独立验证说成同一笔交易的联调。动态参数传递尚未支持。
+- 两者都需要时只建一个工程，分别添加 driver 为 api 和 ui 的用例。共同出报告。仅在同一 API 用例内用 capture 和 $var 传递非敏感业务 ID。禁止把独立验证说成同一笔交易的联调。
+- 遇到登录或多角色时按[登录说明](references/auth.md)配置 roles、角色独有的 ready 和用例 role。运行加 --interactive，先提醒用户在独立窗口自己登录，凭证不要发到聊天中。默认只在本轮复用。明确需要共享时，同源只读接口加 --share-session。跨轮加密缓存仅在用户要求时启用。失效中断后先核对业务状态，禁止自动重放。
 - 仅试用时，`qa demo "<新工程>"` 运行本机运费 UI 示例。加 `--api` 只测接口，加 `--combined` 跑两类。接口演示可加 `--fault` 注入类型错误（预期退出 1），再用 `qa run "<工程>"` 切回正常服务复跑。明确说明是本机模拟。
 
 ## 执行与交付

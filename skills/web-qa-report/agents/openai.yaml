@@ -1,4 +1,4 @@
 interface:
   display_name: "网页与接口验收报告"
-  short_description: "从需求与接口文档生成用例，执行页面截图和 API 断言并输出 Word 报告"
-  default_prompt: "用 $web-qa-report 按需求和我提供的测试地址验收页面或接口，固定预期后执行测试，生成随包模板的 Word 和 HTML 报告。"
+  short_description: "按需求生成用例，分角色验收页面与接口，输出 Word 报告"
+  default_prompt: "用 $web-qa-report 按需求和我提供的测试地址验收页面或接口，需要登录时由我在独立窗口操作，固定预期后执行测试，生成随包模板的 Word 和 HTML 报告。"

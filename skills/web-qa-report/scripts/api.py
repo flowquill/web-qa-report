@@ -128,16 +128,67 @@ def validator(schema):
     return Draft202012Validator(schema)
 
 
-def validate_step(s):
+def bind(value, available, values=None):
+    if isinstance(value, dict):
+        if "$var" in value:
+            name = value["$var"]
+            if set(value) != {"$var"} or not isinstance(name, str) or name not in available:
+                raise ValueError("变量必须来自本用例前序步骤")
+            return values[name] if values is not None else 0
+        return {k: bind(v, available, values) for k, v in value.items()}
+    if isinstance(value, list):
+        return [bind(v, available, values) for v in value]
+    return value
+
+
+def capture(s, body, variables):
+    if not s.get("capture"):
+        return
+    try:
+        doc = json.loads(body, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        raise RuntimeError("无法从响应提取业务编号。") from None
+    for name, ptr in s["capture"].items():
+        v = lookup(doc, ptr)
+        if (
+            type(v) not in (str, int)
+            or not re.fullmatch("[A-Za-z0-9_-]{1,64}", str(v))
+            or safe(str(v)) != str(v)
+        ):
+            raise RuntimeError("业务编号缺失或格式不符，已停止传参。")
+        variables[name] = v
+
+
+def validate_step(s, defined=None):
+    defined = set() if defined is None else defined
+    fields = s.get("capture", {})
+    require(isinstance(fields, dict), "capture 应为变量与字段路径的映射")
+    for name, ptr in fields.items():
+        require(
+            re.fullmatch("[A-Za-z][A-Za-z0-9_]{0,31}", name)
+            and name not in defined
+            and isinstance(ptr, str)
+            and re.fullmatch(r"(?:/[A-Za-z0-9_-]+)*/[A-Za-z0-9_-]*[Ii][Dd]", ptr)
+            and not PRIVATE.search(name + " " + ptr)
+            and not re.search(
+                "session|auth|csrf|jwt|(?:^|/| )sid(?:$|/| )|openid|unionid", name + " " + ptr, re.I
+            ),
+            "仅提取非敏感业务 ID，变量名不得重复",
+        )
+    q = bind(s.get("query", {}), defined)
+    if "json" in s:
+        bind(s["json"], defined)
+    defined.update(fields)
+
     require(
-        set(s) <= {"action", "method", "path", "query", "json", "expect", "bearer"}
+        set(s) <= {"action", "method", "path", "query", "json", "expect", "bearer", "capture"}
         and string(s.get("action"))
         and s.get("method") in METHODS,
         "非法 API 步骤",
     )
     check_path(s.get("path"))
     require(type(s.get("bearer", False)) is bool, "bearer 只能为布尔值")
-    q = s.get("query", {})
+
     require(
         isinstance(q, dict) and all(type(x) in (str, int, bool, float) for x in q.values()),
         "query 使用简单键值对",
@@ -266,13 +317,17 @@ def evidence_ok(s):
     )
 
 
-def request(base, step, allow_write, st, demo=False):
+def request(base, step, allow_write, st, demo=False, sessions=None, role=None):
     method = step["method"]
     if not base:
         raise RuntimeError("缺少 QA_API_URL 或 apiBase")
     u = check_base(base)
     if method not in METHODS[:3] and not allow_write:
         raise RuntimeError("未启用写请求，请确认隔离环境和授权后使用 --allow-write")
+    if role:
+        from login import shared_request
+
+        return shared_request(sessions, role, base, step, st)
     headers = {"Accept": "application/json"}
     if step.get("bearer"):
         token = os.getenv("QA_API_TOKEN")
@@ -300,13 +355,25 @@ def request(base, step, allow_write, st, demo=False):
                 )
     except (httpx.HTTPError, httpx.InvalidURL, UnicodeError, ValueError, OSError):
         raise RuntimeError("请求未完成，请核对地址、网络、证书和超时") from None
-    return assertions(step["expect"], response.status_code, body)
+    return response.status_code, body
 
 
-def execute(c, base, allow_write=False, demo=False):
+def execute(c, base, allow_write=False, demo=False, sessions=None):
+    variables = {}
     item = {
         k: c[k]
-        for k in ("id", "group", "title", "source", "expected", "mode", "precondition", "kind", "driver")
+        for k in (
+            "id",
+            "group",
+            "title",
+            "source",
+            "expected",
+            "mode",
+            "precondition",
+            "kind",
+            "driver",
+            "role",
+        )
         if k in c
     }
     item.update(
@@ -324,7 +391,15 @@ def execute(c, base, allow_write=False, demo=False):
         )
         item["steps"].append(st)
         try:
-            expected, actual, note = request(base, step, allow_write, st, demo)
+            resolved = dict(step)
+            for field in ("query", "json"):
+                if field in step:
+                    resolved[field] = bind(step[field], variables, variables)
+            status, body = request(base, resolved, allow_write, st, demo, sessions, c.get("role"))
+            expected, actual, note = assertions(step["expect"], status, body)
+        except (ValueError, KeyError, TypeError, OSError, ImportError):
+            item["reason"] = "请核对接口地址、变量和登录配置。"
+            break
         except RuntimeError as e:
             item["reason"] = str(e)
             break
@@ -335,6 +410,11 @@ def execute(c, base, allow_write=False, demo=False):
                 status="failed",
                 reason=f"步骤 {n} 未通过：" + "、".join(bad) + ("，" + note if note else ""),
             )
+            break
+        try:
+            capture(step, body, variables)
+        except RuntimeError as exc:
+            item["reason"] = str(exc)
             break
         st["ok"] = True
     else:

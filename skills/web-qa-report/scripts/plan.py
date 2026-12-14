@@ -49,6 +49,7 @@ def validate(p, probe=False):
             "cases",
             "demo",
             "apiBase",
+            "roles",
         },
         "计划有未知字段",
     )
@@ -72,6 +73,28 @@ def validate(p, probe=False):
 
         require(not p.get("demo"), "演示禁止设置外部地址")
         check_base(p["apiBase"])
+    roles = p.get("roles", {})
+    require(isinstance(roles, dict) and not (p.get("demo") and roles), "演示禁用角色，roles 需要对象")
+    markers = set()
+    for role, cfg in roles.items():
+        require(
+            re.fullmatch("[A-Za-z][A-Za-z0-9_-]{0,31}", role)
+            and isinstance(cfg, dict)
+            and set(cfg) <= {"ready", "login", "cookies"},
+            "角色配置无效",
+        )
+        require(
+            string(cfg.get("ready"))
+            and cfg["ready"].strip() not in markers
+            and ("login" not in cfg or string(cfg["login"])),
+            "每个角色需要独有的 ready 选择器",
+        )
+        markers.add(cfg["ready"].strip())
+        cookies = cfg.get("cookies", [])
+        require(
+            strings(cookies) and all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,99}", k) for k in cookies),
+            "cookies 仅填本站 Cookie 名称",
+        )
     if probe:
         return
     for k in ("name", "module", "environment"):
@@ -98,6 +121,7 @@ def validate(p, probe=False):
                 "routes",
                 "driver",
                 "draft",
+                "role",
                 "blocked",
             },
             cid + " 存在未知字段，请核对计划格式",
@@ -122,6 +146,11 @@ def validate(p, probe=False):
         require(
             driver == "ui" or not (c.get("routes") or c.get("video")), "API 用例不使用页面拦截或录像"
         )
+        if "role" in c:
+            require(
+                c["role"] in roles and not c.get("video") and not c.get("routes"),
+                cid + " 请指定已定义角色，登录用例禁用录像与拦截",
+            )
         if c.get("blocked"):
             require(string(c["blocked"]), cid + " 缺少阻塞说明")
             require(not c.get("steps"), cid + " 阻塞用例仅填写 blocked，移除 steps")
@@ -135,11 +164,17 @@ def validate(p, probe=False):
                 cid + " 拦截必须标 mock，指定 body 或 abort",
             )
         require(isinstance(c.get("steps"), list) and c["steps"], cid + " 缺少步骤")
+        defined = set()
         for s in c["steps"]:
             if driver == "api":
                 from api import validate_step
 
-                validate_step(s)
+                validate_step(s, defined)
+                if "role" in c:
+                    require(
+                        not s.get("bearer") and s["method"] in ("GET", "HEAD", "OPTIONS"),
+                        "共享浏览器登录态仅支持只读接口，不能混用 bearer",
+                    )
                 continue
             require(
                 string(s.get("action")) and isinstance(s.get("read"), dict) and s["read"],
@@ -243,6 +278,7 @@ def csv_out(p, path):
                 "模块",
                 "用例",
                 "执行方式",
+                "角色",
                 "分类",
                 "依据",
                 "环境",
@@ -263,6 +299,7 @@ def csv_out(p, path):
                             c["group"],
                             c["title"],
                             c.get("driver", "ui").upper(),
+                            c.get("role", ""),
                             c.get("kind", "需求"),
                             c["source"],
                             "模拟" if c["mode"] == "mock" else "实测",

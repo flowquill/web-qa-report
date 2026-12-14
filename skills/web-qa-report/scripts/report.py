@@ -79,7 +79,7 @@ status = dict(passed="通过", failed="失败", blocked="阻塞")
 
 
 apis = sum(c.get("driver") == "api" for c in items)
-driver = "HTTPX" if apis == total else ("UI + API" if apis else "agent-browser")
+driver = "API" if apis == total else ("UI + API" if apis else "agent-browser")
 proof = f"API 用例 {apis} 条，UI 用例 {total - apis} 条，截图 {screens} 张。"
 if data.get("planDigest"):
     proof += ("验收计划已锁定" if data["locked"] else "验收计划未锁定") + " · " + data["planDigest"][:12]
@@ -113,6 +113,7 @@ def mode(c):
         + ("模拟" if c["mode"] == "mock" else "目标环境")
         + " · "
         + c.get("kind", "需求")
+        + (" · " + c["role"] if c.get("role") else "")
     )
 
 
@@ -479,7 +480,7 @@ parts.append(
 )
 for c in items:
     parts.append(
-        f'<section id="{e(c["id"])}"><small>{e(c["group"])}　/　{mode(c)}　/　{e(c["source"])}</small><h2><b class="{e(c["status"])}">{label(c)}</b>　{e(c["id"])}　{e(c["title"])}</h2>'
+        f'<section id="{e(c["id"])}"><small>{e(c["group"])}　/　{e(mode(c))}　/　{e(c["source"])}</small><h2><b class="{e(c["status"])}">{label(c)}</b>　{e(c["id"])}　{e(c["title"])}</h2>'
     )
     if c.get("precondition"):
         parts.append("<p>前置条件　" + e(c["precondition"]) + "</p>")

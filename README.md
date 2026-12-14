@@ -1,4 +1,4 @@
-# Web QA Report 2.0
+# Web QA Report 2.1
 
 把需求、测试页面或接口文档交给编程助手。先确定验收条件，再通过真实浏览器或 HTTP 请求采集证据。输出可复跑工程、Word、离线 HTML、CSV 和 JSON。复跑时不需要模型。
 
@@ -6,7 +6,8 @@
 | --- | --- |
 | Web / H5 | agent-browser 操作页面，逐步截图、核对页面与请求读数 |
 | HTTP JSON | HTTPX 发起请求，核对 HTTP 状态、字段值、类型和 JSON Schema，记录耗时 |
-| 同批验收 | UI 和 API 用例各自运行，汇总到一套报告。此版本不共享登录态或跨接口传递动态变量 |
+| 同批验收 | UI 和 API 汇总到一套报告，同一接口用例可串联非敏感业务编号 |
+| 登录与角色 | 人工登录、分角色隔离，按需在同源只读接口复用浏览器登录态 |
 
 ## 一行安装
 
@@ -26,6 +27,12 @@ npx skills add flowquill/web-qa-report -g
 已用 Skills CLI 全局安装公开版的用户运行 `npx skills update web-qa-report -g`。本地修改过模板的用户请先备份，使用对应分发包升级。旧工程自带引擎保持不变。
 
 安装后新开会话。首次运行时，助手会检查环境并按需执行 `setup`，通过 pip 和 npm 安装运行库，并在缺少浏览器时下载 Chrome。需要网络、文件和终端权限。无需额外视觉模型密钥。
+
+## 需要登录的页面
+
+> $web-qa-report 根据附件需求验收测试环境的会员和店员权限。让我在独立窗口分别登录。核对两个角色能看到的内容，并用同一角色检查同源只读接口。按步骤截图，给我 Word 和 HTML 报告。
+
+先配置角色专属页面标识。执行 `python3 scripts/qa.py run 工程 --interactive`，需要同源只读接口时加 `--share-session`。每个角色单独开窗，登录过程不截图，步骤中途失效会停止当前用例。默认只在当轮复用。经授权可开启最长 8 小时的本机加密 Cookie 缓存。详见[登录与角色配置](skills/web-qa-report/references/auth.md)及[接口参数传递](skills/web-qa-report/references/api.md)。
 
 ## 三分钟演示：HTTP 200 为什么也会失败？
 

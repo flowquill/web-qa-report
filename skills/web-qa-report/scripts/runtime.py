@@ -93,6 +93,7 @@ def install(host):
             "agents/openai.yaml",
             "references/plan.md",
             "references/api.md",
+            "references/auth.md",
             "assets/api-demo.json",
             "references/setup.md",
             "assets/report.docx",
@@ -104,6 +105,7 @@ def install(host):
             for x in [
                 "browser.py",
                 "api.py",
+                "login.py",
                 "openapi.py",
                 "pytest_api.py",
                 "demo.py",

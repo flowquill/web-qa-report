@@ -222,10 +222,14 @@ class Browser:
         return vals
 
 
-def execute(plan, c, url, folder):
+def execute(plan, c, url, folder, sessions=None):
+    from contextlib import nullcontext
+    from login import anonymous_check
+
+    role = c.get("role")
     item = {
         k: c[k]
-        for k in ("id", "group", "title", "source", "expected", "mode", "precondition", "kind")
+        for k in ("id", "group", "title", "source", "expected", "mode", "precondition", "kind", "role")
         if k in c
     }
     item.update(
@@ -235,8 +239,17 @@ def execute(plan, c, url, folder):
         return item
     recording = False
     try:
-        with Browser(plan, url) as b:
-            item["chrome"] = b.start()
+        if role and not sessions:
+            raise RuntimeError("需要角色会话")
+        with nullcontext(sessions.acquire(role)) if role else Browser(plan, url) as b:
+            item["chrome"] = b.chrome if role else b.start()
+
+            def verify():
+                if role:
+                    sessions.guard(b, role)
+                elif not plan.get("demo"):
+                    anonymous_check(b)
+
             if c.get("video"):
                 vid = "videos/" + c["id"] + ".mp4"
                 if shutil.which("ffmpeg") and not plan.get("mask"):
@@ -259,21 +272,33 @@ def execute(plan, c, url, folder):
                     )
                     item["steps"].append(st)
                     rel = f"screens/{c['id']}-{n:02}.png"
+                    path = folder / rel
+                    if path.exists():
+                        raise RuntimeError("截图已存在，请使用新批次目录。")
                     try:
-                        if n == 1:
+                        if n == 1 and not role:
                             b.open(c.get("routes", []))
-                        b.batch(*s.get("do", []))
+                        verify()
+                        for action in s.get("do", []):
+                            b.batch(action)
+                            verify()
                         values = b.observe(s["read"])
+                        verify()
                         st["actual"] = {k: clean(v) for k, v in values.items()}
                         if any(not equal(v, st["actual"][k]) for k, v in values.items()):
                             raise RuntimeError("读数过长或触发隐私遮盖。请改用短小的非敏感字段。")
                         bad = [k for k, v in values.items() if not equal(v, st["expected"][k])]
                     finally:
                         try:
+                            verify()
                             b.screenshot(folder / rel)
+                            verify()
                             st["image"] = rel
                         except Exception:
                             (folder / rel).unlink(missing_ok=True)
+                            if role:
+                                st["actual"] = {}
+                                raise
                     if not st["image"]:
                         raise RuntimeError("未得到有效的步骤截图。")
                     if bad:
@@ -293,7 +318,7 @@ def execute(plan, c, url, folder):
                         item["video"] = vid
                     except Exception:
                         item["warning"] = "未取得有效录像。"
-    except (RuntimeError, ValueError, KeyError, TypeError, OSError) as e:
+    except (RuntimeError, ValueError, KeyError, TypeError, OSError, ImportError) as e:
         item.update(
             status="blocked",
             reason=str(e) if isinstance(e, RuntimeError) else "无法执行，检查页面、依赖和用例配置。",

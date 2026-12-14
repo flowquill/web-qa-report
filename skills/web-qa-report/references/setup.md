@@ -2,9 +2,9 @@
 
 进入包含 SKILL.md 的 web-qa-report 目录。通过 skills add 安装时，助手首次使用会检查本机依赖。准备 Python 3.10+、Node.js 22 和 npm，首次安装需能访问 Python、npm 及浏览器下载源。下列命令在 macOS、Linux 使用 python3，Windows 可用 python。无须额外视觉模型密钥。Chrome 运行环境和目标站点须在本机可达。
 
-## 2.0 版本
+## 2.1 版本
 
-在已通过 Skills CLI 全局安装公开版的机器执行 `npx skills update web-qa-report -g`。有同名自定义模板时请先备份并使用对应分发包，避免覆盖模板。旧工程自带的 engine 仍按原版本运行。新工程用新版创建。通过 `python3 scripts/qa.py --version` 确认版本。仅 API 可用 `python3 scripts/qa.py setup --api` 安装 Python 依赖，无需安装浏览器。详情见[接口验收](api.md)。
+在已通过 Skills CLI 全局安装公开版的机器执行 `npx skills update web-qa-report -g`。有同名自定义模板时请先备份并使用对应分发包，避免覆盖模板。旧工程自带的 engine 仍按原版本运行。新工程用新版创建。通过 `python3 scripts/qa.py --version` 确认版本。需要人工登录、角色隔离或同源会话时请阅读[登录说明](auth.md)。仅独立 HTTPX 接口可用 `python3 scripts/qa.py setup --api` 安装 Python 依赖，无需安装浏览器。详情见[接口验收](api.md)。
 
 ## 从源代码手动安装
 
