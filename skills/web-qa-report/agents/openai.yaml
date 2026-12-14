@@ -1,0 +1,4 @@
+interface:
+  display_name: "网页功能测试与 Word 报告"
+  short_description: "从需求文档和测试地址生成用例，执行浏览器测试并按随包模板出具报告"
+  default_prompt: "用 $web-qa-report 根据我提供的需求文档和测试地址设计用例、执行测试、逐步截图并生成随包模板的 Word 功能测试报告。"

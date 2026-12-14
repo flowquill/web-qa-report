@@ -1,0 +1,102 @@
+{
+  "demo": true,
+  "name": "运费试算",
+  "id": "DEMO",
+  "module": "结算页",
+  "environment": "本机演示页",
+  "mobile": false,
+  "url": "",
+  "viewport": [
+    1080,
+    620
+  ],
+  "notes": [
+    "演示页按 99 元划分运费档位，仅在本机计算。"
+  ],
+  "cases": [
+    {
+      "id": "D01",
+      "group": "运费规则",
+      "title": "商品金额 98.99 元",
+      "source": "演示页运费说明",
+      "mode": "mock",
+      "expected": "运费 8 元",
+      "steps": [
+        {
+          "action": "输入金额 98.99 元",
+          "do": [
+            [
+              "fill",
+              "#amount",
+              "98.99"
+            ]
+          ],
+          "read": {
+            "商品金额": {
+              "selector": "#amount",
+              "get": "value",
+              "expect": "98.99"
+            }
+          }
+        },
+        {
+          "action": "点击计算运费，核对试算结果",
+          "do": [
+            [
+              "click",
+              "#calculate"
+            ]
+          ],
+          "read": {
+            "运费提示": {
+              "selector": "#shipping",
+              "expect": "运费 8 元"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "D02",
+      "group": "运费规则",
+      "title": "商品金额 99 元",
+      "source": "演示页运费说明",
+      "mode": "mock",
+      "expected": "免运费",
+      "steps": [
+        {
+          "action": "输入金额 99 元",
+          "do": [
+            [
+              "fill",
+              "#amount",
+              "99"
+            ]
+          ],
+          "read": {
+            "商品金额": {
+              "selector": "#amount",
+              "get": "value",
+              "expect": "99"
+            }
+          }
+        },
+        {
+          "action": "点击计算运费，核对试算结果",
+          "do": [
+            [
+              "click",
+              "#calculate"
+            ]
+          ],
+          "read": {
+            "运费提示": {
+              "selector": "#shipping",
+              "expect": "免运费"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

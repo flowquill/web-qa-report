@@ -1,0 +1,6 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>运费试算</title>
+<style>body{margin:0 auto;max-width:540px;background:#f3f6f9;font:18px/1.6 system-ui;color:#19283c}main{margin:8vh 18px 0;padding:32px;background:white;border-radius:18px}button,input{font:inherit;border-radius:6px;padding:7px 12px}input{width:7em;border:1px solid #8596a8}button{background:#006956;color:white;border:0}output{display:block;margin-top:32px;font-size:26px;font-weight:600;color:#006956}small{color:#567}</style>
+<main><small>功能测试演示 · 本地数据</small><h1>运费试算</h1><p>商品金额满 99 元免运费，未满收取 8 元。</p>
+<label for="amount">商品金额（元）</label><br><input id="amount" type="number" min="0" value="98" step="0.01"> <button id="calculate">计算运费</button>
+<output id="shipping" aria-live="polite">待计算</output></main>
+<script>document.querySelector('#calculate').onclick=()=>{const n=document.querySelector('#amount').valueAsNumber;document.querySelector('#shipping').innerText=!(n>=0)?'请填写有效金额':n>=99?'免运费':'运费 8 元'}</script></html>

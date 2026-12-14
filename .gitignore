@@ -1,0 +1,12 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+.env*
+node_modules/
+runs/
+*.log
+*.mp4
+plan.json
+results.json
+cases.csv
