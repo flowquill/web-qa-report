@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -39,7 +40,7 @@ def init(root, url, mobile):
         if f.is_file() and (f.suffix == ".py" or f.name in ("requirements.txt", "qa")):
             shutil.copy2(f, engine / f.name)
     (root / "assets").mkdir()
-    for f in ("report.docx", "demo.json", "demo.html"):
+    for f in ("report.docx", "api-demo.json", "demo.json", "demo.html"):
         shutil.copy2(ROOT / "assets" / f, root / "assets" / f)
     p = dict(
         name="",
@@ -76,13 +77,29 @@ def target(p):
     return url
 
 
-def doctor():
+def doctor(api_only=False):
+    from importlib.metadata import version
+    import httpx, jsonschema, pytest, yaml  # noqa: F401
+
     import docx
     import PIL
     import pypdf
 
     print("Pillow", PIL.__version__, "pypdf", pypdf.__version__)
 
+    print(
+        "web-qa-report 2.0.0",
+        "httpx",
+        version("httpx"),
+        "jsonschema",
+        version("jsonschema"),
+        "pytest",
+        version("pytest"),
+        "docx",
+        docx.__version__,
+    )
+    if api_only:
+        return
     print(runtime.version(), "Python", sys.version.split()[0], "python-docx", docx.__version__)
     with Browser({"viewport": [800, 600]}, "http://127.0.0.1") as b:
         print("Chrome", b.start())
@@ -120,7 +137,23 @@ def render(folder):
     subprocess.run([sys.executable, "-B", str(HERE / "report.py"), str(folder)], check=True)
 
 
-def run(root, p, only=None):
+def digest(p):
+    payload = json.dumps(p, sort_keys=True, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def check_lock(root, p, lock=False):
+    path = root / "plan.lock"
+    if path.exists():
+        if path.read_text().strip() != digest(p):
+            raise ValueError("验收计划与锁定版本不符。请恢复计划，需求变更时另建工程并复核。")
+    elif lock:
+        with path.open("x") as f:
+            f.write(digest(p) + "\n")
+    return path.exists()
+
+
+def run(root, p, only=None, allow_write=False, fault=False, local_url=None):
     validate(p)
     cases = p["cases"]
     if only:
@@ -128,8 +161,26 @@ def run(root, p, only=None):
         cases = [c for c in cases if c["id"] in ids]
         if len(cases) != len(ids):
             raise ValueError("用例编号无效。")
-    url = target(p) if any(not c.get("blocked") for c in cases) else ""
-    tool = runtime.version() if url else "未启动浏览器"
+    locked = check_lock(root, p)
+    drivers = {c.get("driver", "ui") for c in cases}
+    ui = any(c.get("driver", "ui") == "ui" and not c.get("blocked") for c in cases)
+    url = ""
+    ui_problem = ""
+    base = local_url or os.getenv("QA_API_URL") or p.get("apiBase")
+    tools = []
+    if ui:
+        try:
+            url = local_url or target(p)
+            tools.append(runtime.version())
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
+            ui_problem = "页面地址或浏览器不可用，请核对 QA_URL 并运行 doctor"
+
+    if "api" in drivers:
+        import api
+
+        tools.append("HTTPX " + api.httpx.__version__)
+    tool = " + ".join(tools) or "未启动"
+
     start = now()
     folder = root / "runs" / (start.strftime("%Y%m%d-%H%M%S") + "-" + uuid4().hex[:5])
     for x in ("screens", "videos"):
@@ -141,14 +192,25 @@ def run(root, p, only=None):
     result.update(
         started=start.isoformat(),
         tool=tool,
-        notes=p.get("notes", []),
+        notes=list(p.get("notes", [])),
+        locked=locked,
+        planDigest=digest(p),
         cases=[],
         subset=len(cases) != len(p["cases"]),
         planSha256=hashlib.sha256((root / "plan.json").read_bytes()).hexdigest(),
     )
     print(folder, flush=True)
+    if local_url and "api" in drivers:
+        result["notes"].append(
+            "演示服务返回错误类型（故障注入）。" if fault else "演示服务返回标准类型。"
+        )
     for c in cases:
-        item = execute(p, c, url, folder)
+        if c.get("driver") == "api":
+            item = api.execute(c, base, allow_write, bool(local_url))
+        else:
+            if ui_problem and not c.get("blocked"):
+                c = dict(c, blocked=ui_problem)
+            item = execute(p, c, url, folder)
         print(item["id"], item["status"], item["reason"], flush=True)
         result["cases"].append(item)
         save(folder / "partial.json", result)
@@ -161,35 +223,69 @@ def run(root, p, only=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Web / H5 功能测试与 Word 报告")
+    parser = argparse.ArgumentParser(description="Web / H5 / API 功能验收与 Word 报告")
+    parser.add_argument("--version", action="version", version="web-qa-report 2.0.0")
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name in ("setup", "doctor"):
-        sub.add_parser(name)
+        sub.add_parser(name).add_argument("--api", action="store_true", help="仅检查或安装 Python 依赖")
     sub.add_parser("install").add_argument("host", choices=["codex", "claude"])
     read = sub.add_parser("read")
     read.add_argument("file")
     read.add_argument("--images")
-    for name in ("init", "demo", "probe", "plan", "run", "report"):
+    for name in ("init", "import-api", "demo", "probe", "plan", "run", "report", "pytest"):
         item = sub.add_parser(name)
         item.add_argument("directory", type=Path)
         if name == "init":
             item.add_argument("--url")
             item.add_argument("--mobile", action="store_true")
-        elif name == "run":
+        elif name == "import-api":
+            item.add_argument("spec", type=Path)
+            item.add_argument(
+                "--ready-read", action="store_true", help="生成无需入参或认证的只读契约用例"
+            )
+        elif name == "plan":
+            item.add_argument("--lock", action="store_true", help="固定已审核的验收计划")
+        elif name == "pytest":
+            item.add_argument("--junitxml", type=Path)
+        if name in ("run", "demo"):
+            item.add_argument("--fault", action="store_true", help="本机接口演示返回错误类型")
+        if name == "run":
             item.add_argument("--only")
+            item.add_argument("--allow-write", action="store_true", help="允许已授权的非只读 API 操作")
+        if name == "demo":
+            group = item.add_mutually_exclusive_group()
+            group.add_argument("--api", action="store_true")
+            group.add_argument("--combined", action="store_true")
     a = parser.parse_args()
     if a.cmd == "setup":
-        return runtime.setup()
+        return runtime.setup(a.api)
     if a.cmd == "install":
         return runtime.install(a.host)
     runtime.use_env()
     if a.cmd == "doctor":
-        return doctor()
+        return doctor(a.api)
     if a.cmd == "read":
         from read_prd import read
 
         return read(a.file, a.images)
     root = a.directory.expanduser().resolve()
+    if a.cmd == "import-api":
+        from openapi import parse, draft
+
+        cases = draft(parse(a.spec), a.ready_read)
+        os.environ.pop("QA_URL", None)
+        plan = init(root, None, False)
+        plan.update(name="接口契约检查", module="API", environment="待指定测试环境", cases=cases)
+        validate(plan)
+        save(root / "plan.json", plan)
+        csv_out(plan, root / "cases.csv")
+        print(
+            len(cases),
+            "条接口用例，待核对",
+            sum(bool(c.get("blocked")) for c in cases),
+            "条。执行前请核对数据和预期。",
+        )
+        return
     if a.cmd == "init":
         init(root, a.url, a.mobile)
         return
@@ -197,8 +293,17 @@ def main():
         return render(root)
     if a.cmd == "demo":
         os.environ.pop("QA_URL", None)
+        if a.fault and not (a.api or a.combined):
+            raise ValueError("--fault 仅用于 API 演示")
         init(root, None, False)
-        save(root / "plan.json", load(root / "assets" / "demo.json"))
+        plan = load(root / "assets" / ("api-demo.json" if a.api or a.combined else "demo.json"))
+        if a.combined:
+            ui = load(root / "assets" / "demo.json")
+            plan.update(name="会员资格与运费", module="API 与 UI", environment="本机模拟服务")
+            plan["cases"].extend(ui["cases"])
+            plan["notes"].extend(ui["notes"])
+        save(root / "plan.json", plan)
+        check_lock(root, plan, True)
     p = load(root / "plan.json")
     if a.cmd == "probe":
         if p.get("demo"):
@@ -209,17 +314,36 @@ def main():
                 return probe(p)
         return probe(p)
     validate(p)
+    check_lock(root, p, getattr(a, "lock", False))
     csv_out(p, root / "cases.csv")
+    if a.cmd == "pytest":
+        import pytest
+
+        os.environ["QA_TEST_PROJECT"] = str(root)
+        os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+        os.environ.pop("PYTEST_ADDOPTS", None)
+        args = [
+            "-q",
+            "--noconftest",
+            "-p",
+            "no:cacheprovider",
+            "--tb=short",
+            str(HERE / "pytest_api.py"),
+        ]
+        if a.junitxml:
+            args.append("--junitxml=" + str(a.junitxml.resolve()))
+        return int(pytest.main(args))
     if a.cmd == "plan":
         print(root / "cases.csv")
         return
+    if a.fault and not (p.get("demo") and any(c.get("driver") == "api" for c in p["cases"])):
+        raise ValueError("--fault 仅用于 API 演示")
     if p.get("demo"):
         from demo import local_page
 
-        with local_page(root / "assets" / "demo.html") as url:
-            os.environ["QA_URL"] = url
-            return run(root, p, getattr(a, "only", None))
-    return run(root, p, a.only)
+        with local_page(root / "assets" / "demo.html", a.fault) as url:
+            return run(root, p, getattr(a, "only", None), fault=a.fault, local_url=url)
+    return run(root, p, a.only, a.allow_write)
 
 
 if __name__ == "__main__":
@@ -227,6 +351,7 @@ if __name__ == "__main__":
         sys.exit(main())
     except (
         RuntimeError,
+        RecursionError,
         OSError,
         ValueError,
         ImportError,

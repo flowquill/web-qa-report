@@ -1,8 +1,12 @@
-# Web QA Report
+# Web QA Report 2.0
 
-给编程助手一份需求和一个 Web / H5 测试地址，得到可复跑的用例、逐步截图，以及 Word 和离线 HTML 功能测试报告。
+把需求、测试页面或接口文档交给编程助手。先确定验收条件，再通过真实浏览器或 HTTP 请求采集证据。输出可复跑工程、Word、离线 HTML、CSV 和 JSON。复跑时不需要模型。
 
-助手负责理解需求、查找元素和设计断言。[agent-browser](https://github.com/vercel-labs/agent-browser) 驱动浏览器，本地 Python 脚本比较实际读数、统计结果、生成报告。保存工程后，回归测试无需再次调用模型。
+| 场景 | 执行与证据 |
+| --- | --- |
+| Web / H5 | agent-browser 操作页面，逐步截图、核对页面与请求读数 |
+| HTTP JSON | HTTPX 发起请求，核对 HTTP 状态、字段值、类型和 JSON Schema，记录耗时 |
+| 同批验收 | UI 和 API 用例各自运行，汇总到一套报告。此版本不共享登录态或跨接口传递动态变量 |
 
 ## 一行安装
 
@@ -19,9 +23,43 @@ npx skills add flowquill/web-qa-report -g
 | Codex | `npx skills add flowquill/web-qa-report -g -a codex -y` |
 | Claude Code | `npx skills add flowquill/web-qa-report -g -a claude-code -y` |
 
+已用 Skills CLI 全局安装公开版的用户运行 `npx skills update web-qa-report -g`。本地修改过模板的用户请先备份，使用对应分发包升级。旧工程自带引擎保持不变。
+
 安装后新开会话。首次运行时，助手会检查环境并按需执行 `setup`，通过 pip 和 npm 安装运行库，并在缺少浏览器时下载 Chrome。需要网络、文件和终端权限。无需额外视觉模型密钥。
 
-## 第一次使用
+## 三分钟演示：HTTP 200 为什么也会失败？
+
+在 Codex 中直接发送以下提示，Claude Code 用户把开头改成 `/web-qa-report`。
+
+> $web-qa-report 跑一次内置的 UI 和 API 联合演示，先注入访客资格类型故障，再用同一份锁定计划复跑正常服务。给我两轮报告，指出哪条断言发现了问题。
+
+也可从源码目录 `skills/web-qa-report` 手动运行。第一条测试故意返回退出码 1，仍会生成报告。请逐条执行。
+
+```bash
+python3 scripts/qa.py setup
+python3 scripts/qa.py demo ../qa-example --combined --fault
+python3 scripts/qa.py run ../qa-example
+```
+
+两轮都只访问本机模拟服务。第一轮接口返回 HTTP 200 和字符串 `"false"`，与约定的布尔值 `false` 不符。预期 4 条通过、1 条失败。第二轮改回正常模拟响应，计划不变，预期 5 条通过。各有 4 张 UI 截图。
+
+## 只测试接口
+
+> $web-qa-report 根据附件需求和 OpenAPI 文件，针对我指定的测试环境设计接口用例。先列出业务规则和断言，锁定计划后只执行授权的只读请求。缺数据的用例标为阻塞，生成 Word 和 HTML。
+
+支持本地 Swagger 2.0 和 OpenAPI 3.0 / 3.1 JSON、YAML，包括 Apifox 导出的 OpenAPI。助手补齐业务断言。CLI 最小示例只做契约检查，无需浏览器。先将 QA_API_URL 设为获授权的测试基址。
+
+```bash
+python3 scripts/qa.py setup --api
+python3 scripts/qa.py import-api ../api-check ./openapi.yaml --ready-read
+# 先审阅生成的 plan.json 和用例表，补齐数据、环境和业务预期
+python3 scripts/qa.py plan ../api-check --lock
+python3 scripts/qa.py run ../api-check
+```
+
+导入命令不发送请求。无参数、无需认证且响应结构可解析的 GET / HEAD 可直接生成步骤，其余保留草案。计划锁用于检测意外变更。CI 可另用 `python3 scripts/qa.py pytest ../api-check --junitxml ci.xml` 重跑只读接口。详见[接口与证据规则](skills/web-qa-report/references/api.md)。
+
+## 只测试页面
 
 在 Codex 中发送以下内容。Claude Code 用户将开头换成 `/web-qa-report`。
 
@@ -42,7 +80,7 @@ npx skills add flowquill/web-qa-report -g
 
 每个工程的 `plan.json` 保存操作与断言，每次执行在 `runs/` 内新建批次。检查 `cases.csv`、`screens/`、`results.json`、`index.html` 和 `功能测试报告.docx`。支持用例级录像，需安装 ffmpeg。
 
-**结果判定**　只有步骤读数符合预期且取得截图才算通过。断言不符记为失败，环境不可达、缺少测试账号或未能取证记为阻塞。模拟结果只说明模拟条件下的页面行为。
+**结果判定**　UI 步骤须有截图，API 步骤须有 HTTP 证据。所有断言匹配才算通过。断言不符记为失败，环境不可达、缺少测试账号或未能取证记为阻塞。模拟结果只说明模拟条件下的页面行为。
 
 ## 不调用模型复跑
 

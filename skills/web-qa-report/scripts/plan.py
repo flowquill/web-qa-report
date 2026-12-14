@@ -48,6 +48,7 @@ def validate(p, probe=False):
             "domains",
             "cases",
             "demo",
+            "apiBase",
         },
         "计划有未知字段",
     )
@@ -66,6 +67,11 @@ def validate(p, probe=False):
     if p.get("url"):
         u = url_parts(p["url"])
         require(not u.query and not re.search("[?=]", u.fragment), "带参数的地址请通过 QA_URL 传入。")
+    if "apiBase" in p:
+        from api import check_base
+
+        require(not p.get("demo"), "演示禁止设置外部地址")
+        check_base(p["apiBase"])
     if probe:
         return
     for k in ("name", "module", "environment"):
@@ -90,6 +96,8 @@ def validate(p, probe=False):
                 "steps",
                 "video",
                 "routes",
+                "driver",
+                "draft",
                 "blocked",
             },
             cid + " 存在未知字段，请核对计划格式",
@@ -107,6 +115,13 @@ def validate(p, probe=False):
             not c.get("video") or (c.get("video") is True and not p.get("mask")),
             cid + " 遮盖字段时禁止录像",
         )
+        driver = c.get("driver", "ui")
+        require(driver in ("api", "ui"), cid + " 未知执行方式")
+        require(not p.get("demo") or c["mode"] == "mock", "演示必须标记为模拟")
+        require("draft" not in c or (driver == "api" and c.get("blocked")), "请核对并移除草案")
+        require(
+            driver == "ui" or not (c.get("routes") or c.get("video")), "API 用例不使用页面拦截或录像"
+        )
         if c.get("blocked"):
             require(string(c["blocked"]), cid + " 缺少阻塞说明")
             require(not c.get("steps"), cid + " 阻塞用例仅填写 blocked，移除 steps")
@@ -121,6 +136,11 @@ def validate(p, probe=False):
             )
         require(isinstance(c.get("steps"), list) and c["steps"], cid + " 缺少步骤")
         for s in c["steps"]:
+            if driver == "api":
+                from api import validate_step
+
+                validate_step(s)
+                continue
             require(
                 string(s.get("action")) and isinstance(s.get("read"), dict) and s["read"],
                 cid + " 每步需包含 action 和 read",
@@ -222,6 +242,7 @@ def csv_out(p, path):
                 "编号",
                 "模块",
                 "用例",
+                "执行方式",
                 "分类",
                 "依据",
                 "环境",
@@ -241,6 +262,7 @@ def csv_out(p, path):
                             c["id"],
                             c["group"],
                             c["title"],
+                            c.get("driver", "ui").upper(),
                             c.get("kind", "需求"),
                             c["source"],
                             "模拟" if c["mode"] == "mock" else "实测",

@@ -1,4 +1,6 @@
-# 设计可复跑的测试计划
+# 设计可复跑的页面测试计划
+
+页面用例的 driver 可省略或写 ui。需要 API 时参考[接口验收](api.md)，不同用例可放在同一 cases 列表内。
 
 从 `init` 写出的 `plan.json` 开始，保留根字段。`assets/demo.json` 是完整演示，只有演示工程才使用 `demo: true`。
 

@@ -1,0 +1,26 @@
+{
+  "demo": true, "name": "会员资格查询", "id": "API-DEMO", "module": "资格服务",
+  "environment": "本机模拟接口", "viewport": [1080,620], "url": "",
+  "notes": ["规则：返回的 eligible 必须是布尔值。测试服务在本机启动，未访问真实业务系统。"],
+  "cases": [
+    {
+      "id": "A01", "driver": "api", "title": "符合条件的会员", "group": "资格判断",
+      "source": "规则 1 · 会员可领取", "mode": "mock", "expected": "eligible 为布尔值 true",
+      "steps": [{"action":"查询会员资格","method":"GET","path":"/eligibility/member",
+        "expect":{"status":200,"values":{"/code":0,"/eligible":true},"types":{"/eligible":"boolean"}}}]
+    },
+    {
+      "id": "A02", "driver": "api", "title": "不符合条件的访客", "group": "资格判断",
+      "source": "规则 2 · 访客不可领取", "mode": "mock", "expected": "eligible 为布尔值 false",
+      "steps": [{"action":"查询访客资格","method":"GET","path":"/eligibility/guest",
+        "expect":{"status":200,"values":{"/code":0,"/eligible":false},"types":{"/eligible":"boolean"},
+        "schema":{"type":"object","required":["eligible"],"properties":{"eligible":{"type":"boolean"}}}}}]
+    },
+    {
+      "id": "A03", "driver": "api", "title": "未知身份", "group": "异常输入",
+      "source": "规则 3 · 无法识别时拒绝", "mode": "mock", "expected": "HTTP 400，业务码 1001",
+      "steps": [{"action":"查询未知身份","method":"GET","path":"/eligibility/unknown",
+        "expect":{"status":400,"values":{"/code":1001}}}]
+    }
+  ]
+}

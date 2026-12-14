@@ -2,6 +2,10 @@
 
 进入包含 SKILL.md 的 web-qa-report 目录。通过 skills add 安装时，助手首次使用会检查本机依赖。准备 Python 3.10+、Node.js 22 和 npm，首次安装需能访问 Python、npm 及浏览器下载源。下列命令在 macOS、Linux 使用 python3，Windows 可用 python。无须额外视觉模型密钥。Chrome 运行环境和目标站点须在本机可达。
 
+## 2.0 版本
+
+在已通过 Skills CLI 全局安装公开版的机器执行 `npx skills update web-qa-report -g`。有同名自定义模板时请先备份并使用对应分发包，避免覆盖模板。旧工程自带的 engine 仍按原版本运行。新工程用新版创建。通过 `python3 scripts/qa.py --version` 确认版本。仅 API 可用 `python3 scripts/qa.py setup --api` 安装 Python 依赖，无需安装浏览器。详情见[接口验收](api.md)。
+
 ## 从源代码手动安装
 
 已经用 `npx skills add` 安装的用户无需再次安装。如需手动补齐依赖，运行 `python3 scripts/qa.py setup`。
@@ -35,7 +39,7 @@ python3 ../web-qa-demo/engine/qa.py run ../web-qa-demo
 
 ## 交给同事或 CI 复跑
 
-分享经过审核的工程内的 plan.json、engine、assets 和 run.command 或 run.cmd。移除测试地址、个人信息和密钥，另一台机器用 QA_URL 指定测试地址。在该工程根目录执行
+分享经过审核的工程内的 plan.json、plan.lock（如有）、engine、assets 和 run.command 或 run.cmd。移除测试地址、个人信息和密钥，另一台机器用 QA_URL 指定测试地址。在该工程根目录执行
 
 ```sh
 python3 engine/qa.py setup
@@ -46,7 +50,7 @@ python3 engine/qa.py run .
 
 ## 依赖与分发
 
-- 运行库单独安装在用户缓存 `~/.cache/web-qa-report/v1`，可用 WEB_QA_HOME 设定缓存根目录。优先复用 agent-browser 0.45.0，缺少时在缓存内通过 npm 安装。本机未准备好 Chrome 时尝试下载。Linux 缺失系统库时参照 [agent-browser 安装说明](https://github.com/vercel-labs/agent-browser#installation)。
+- 运行库单独安装在用户缓存 `~/.cache/web-qa-report/v2`，可用 WEB_QA_HOME 设定缓存根目录。优先复用 agent-browser 0.45.0，缺少时在缓存内通过 npm 安装。本机未准备好 Chrome 时尝试下载。Linux 缺失系统库时参照 [agent-browser 安装说明](https://github.com/vercel-labs/agent-browser#installation)。
 - 旧版 .doc 可安装 LibreOffice 并让 soffice 位于 PATH，或用 QA_SOFFICE 指定可执行文件。也可另存为 .docx。可选录像需要 ffmpeg。
 - 建议在团队私有仓库维护 web-qa-report 源目录，按版本分发。不要把原始需求、账号、浏览器状态、运行结果或内部模板放入公开仓库。只安装来自可信来源且已审阅的技能与执行脚本。
 - 目录格式参照 [Agent Skills](https://agentskills.io/specification)。官方说明见 [Codex](https://developers.openai.com/codex/skills/) 和 [Claude Code](https://code.claude.com/docs/en/skills)。

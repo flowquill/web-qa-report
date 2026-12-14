@@ -9,6 +9,7 @@ from html import escape
 from pathlib import Path
 
 from browser import equal
+from api import evidence_ok
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -31,7 +32,16 @@ require(
 for c in items:
     require(c["id"].isascii() and c["id"].replace("-", "").replace("_", "").isalnum(), "非法用例编号")
     require(c["status"] in ("passed", "failed", "blocked"), "未知状态")
+    is_api = c.get("driver") == "api"
     for n, s in enumerate(c["steps"], 1):
+        if is_api and c["status"] != "blocked":
+            require(evidence_ok(s), "接口缺少 HTTP 证据")
+            matches = s["actual"].keys() == s["expected"].keys() and all(
+                equal(s["actual"][k], v) for k, v in s["expected"].items()
+            )
+            require(matches == s["ok"], "接口断言与读数不符")
+        if not is_api:
+            require("http" not in s, "页面读数不能使用 API 证据")
         if s["image"]:
             img = folder / s["image"]
             require(
@@ -45,7 +55,7 @@ for c in items:
         if c["status"] == "passed":
             require(
                 s["ok"]
-                and s["image"]
+                and (evidence_ok(s) if is_api else s["image"])
                 and s["expected"]
                 and s["actual"].keys() == s["expected"].keys()
                 and all(equal(s["actual"][k], v) for k, v in s["expected"].items()),
@@ -53,6 +63,8 @@ for c in items:
             )
     if c["status"] == "passed":
         require(c["steps"] and len(c["steps"]) == c["plannedSteps"], "步骤不全")
+    if is_api and c["status"] == "failed":
+        require(any(not x["ok"] for x in c["steps"]), "缺少失败断言")
     if c.get("video"):
         require(
             c["video"] == "videos/" + c["id"] + ".mp4" and (folder / c["video"]).is_file(), "未找到录像"
@@ -66,12 +78,42 @@ ratio = f"{passed / done:.1%}" if done else "—"
 status = dict(passed="通过", failed="失败", blocked="阻塞")
 
 
+apis = sum(c.get("driver") == "api" for c in items)
+driver = "HTTPX" if apis == total else ("UI + API" if apis else "agent-browser")
+proof = f"API 用例 {apis} 条，UI 用例 {total - apis} 条，截图 {screens} 张。"
+if data.get("planDigest"):
+    proof += ("验收计划已锁定" if data["locked"] else "验收计划未锁定") + " · " + data["planDigest"][:12]
+
+
+def http_line(h):
+    timing = f"HTTP {h['status']}　{h['ms']} ms" if "status" in h else "未取得响应"
+    return f"{h['method']} {h['path']}　{timing}"
+
+
+def checks(s):
+    for key, want in s["expected"].items():
+        got = s["actual"].get(key)
+        ok = key in s["actual"] and equal(want, got)
+        yield [
+            key,
+            show(want),
+            show(got) if key in s["actual"] else "未取得",
+            ("通过" if ok else "失败") if key in s["actual"] else "阻塞",
+        ]
+
+
 def label(c):
     return status[c["status"]]
 
 
 def mode(c):
-    return ("模拟" if c["mode"] == "mock" else "目标环境") + " · " + c.get("kind", "需求")
+    return (
+        c.get("driver", "ui").upper()
+        + " · "
+        + ("模拟" if c["mode"] == "mock" else "目标环境")
+        + " · "
+        + c.get("kind", "需求")
+    )
 
 
 def show(val):
@@ -234,7 +276,7 @@ line(
     1,
     [
         "执行方式",
-        "agent-browser",
+        driver,
         "测试日期",
         start.strftime("%Y/%m/%d"),
         "完成日期",
@@ -310,6 +352,37 @@ for c in items:
             line=17,
             post=6,
         )
+        if c.get("driver") == "api":
+            text(new(summ._p, desc), short(http_line(s["http"])), 11, True, blue, line=18, post=10)
+            text(new(summ._p, desc), "验收目标　" + short(c["expected"]), 10.5, line=17, post=7)
+            rows = list(checks(s))
+            t = d.add_table(rows=len(rows) + 1, cols=4)
+            summ._p.addprevious(t._tbl)
+            widths(t, [160, 100, 100, 54], pad=5)
+            line(t, 0, ["断言", "预期", "实测", "判定"], header=True, ht=25, sz=11)
+            setv(t.rows[0]._tr.get_or_add_trPr(), "tblHeader", val=1)
+            for j, row in enumerate(rows, 1):
+                line(
+                    t,
+                    j,
+                    [short(v, 85) for v in row],
+                    ht=27,
+                    sz=10,
+                    centers=(1, 2, 3),
+                    bad=3 if row[3] != "通过" else None,
+                )
+            if not s["ok"]:
+                text(new(summ._p, desc), short(c["reason"]), 10.5, True, red, line=17, pre=10)
+            text(
+                new(summ._p, desc),
+                "仅展示断言读数。未保存认证信息和原始响应。",
+                9.5,
+                False,
+                grey,
+                line=16,
+                pre=9,
+            )
+            continue
         text(new(summ._p, desc), "预期　" + short(info(s["expected"]), 100), 10.5, line=16, post=3)
         text(
             new(summ._p, desc),
@@ -358,7 +431,9 @@ for i, row in enumerate(metrics, 1):
 line(counts, 6, ["测试结论", scope_text], sz=10.5, ht=48)
 text(blank, "执行范围", 13, True, line=21, pre=12, post=5)
 for note in [
-    f"{env}，{data['tool']}，视口 {data['viewport'][0]} × {data['viewport'][1]}。",
+    f"{env}，{data['tool']}"
+    + (f"，视口 {data['viewport'][0]} × {data['viewport'][1]}" if apis < total else ""),
+    proof,
     *data["notes"],
 ]:
     text(new(left._p, blank), note, 10.5, line=17, post=4)
@@ -393,8 +468,8 @@ parts = [
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src 'self' file:; style-src 'unsafe-inline'">
 <style>body{font:16px/1.7 system-ui,sans-serif;color:#173146;max-width:960px;margin:3em auto;padding:0 18px;background:#f6f8fa}
 h1{line-height:1.3}small,figcaption{color:#56657a}a{color:#075550}section{margin:22px 0;padding:18px 25px;border:1px solid #d9e2eb;background:#fff;border-radius:12px}figure{margin:14px 0 0;border-top:1px solid #e2e7ed}
-img,video{max-width:100%;max-height:530px;display:block;margin:auto}figcaption{text-align:center}b{color:#066754}b.failed{color:#ae1d16}b.blocked{color:#855409}p,h3{overflow-wrap:anywhere}nav a{margin-right:15px}summary{cursor:pointer}h2{font-size:21px}</style>""",
-    f"<title>{e(brand)} · 功能测试报告</title><small>{e(data['id'])}　/　{e(env)}　/　{e(start.isoformat(timespec='seconds'))}</small><h1>{e(brand)}功能测试报告</h1><p>{e(scope_text)}共 {screens} 张截图。已判定通过率 {ratio}。</p>",
+img,video{max-width:100%;max-height:530px;display:block;margin:auto}figcaption{text-align:center}b{color:#066754}b.failed{color:#ae1d16}b.blocked{color:#855409}p,h3{overflow-wrap:anywhere}nav a{margin-right:15px}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{overflow-wrap:anywhere;text-align:left;padding:8px;border-bottom:1px solid #dde6ec}th{background:#edf4f5}td:last-child{font-weight:bold;color:#066754}td.warn:last-child{color:#ae1d16}summary{cursor:pointer}h2{font-size:21px}</style>""",
+    f"<title>{e(brand)} · 功能测试报告</title><small>{e(data['id'])}　/　{e(env)}　/　{e(start.isoformat(timespec='seconds'))}</small><h1>{e(brand)}功能测试报告</h1><p>{e(scope_text)}已判定通过率 {ratio}。</p><p>{e(proof)}</p>",
 ]
 parts.extend("<p>" + e(x) + "</p>" for x in data["notes"])
 parts.append(
@@ -415,6 +490,17 @@ for c in items:
     if c.get("video"):
         parts.append(f'<video controls preload="none" src="{e(c["video"])}"></video>')
     for s in c["steps"]:
+        if c.get("driver") == "api":
+            parts.append(
+                f"<figure><h3>步骤 {s['seq']}　{e(s['action'])}</h3><p>{e(http_line(s['http']))}</p><table><thead><tr><th>断言</th><th>预期</th><th>实测</th><th>判定</th></tr></thead><tbody>"
+            )
+            for row in checks(s):
+                css = "" if row[-1] == "通过" else "warn"
+                parts.append(
+                    "<tr>" + "".join(f'<td class="{css}">{e(val)}</td>' for val in row) + "</tr>"
+                )
+            parts.append("</tbody></table></figure>")
+            continue
         parts.append(
             f"<figure><h3>步骤 {s['seq']}　{e(s['action'])}</h3><p>预期　{e(info(s['expected']))}<br>实测　{e(info(s['actual']))}</p>"
         )
@@ -426,7 +512,7 @@ for c in items:
         parts.append("</figure>")
     parts.append("</section>")
 parts.append(
-    f"<small>{e(data['tool'])}　·　{e(data['module'])}　·　计划摘要 {e(data['planSha256'][:12])}</small></html>"
+    f"<small>{e(data['tool'])}　·　{e(data['module'])}　·　计划文件 SHA-256 {e(data['planSha256'][:12])}</small></html>"
 )
 (folder / "index.html").write_text("\n".join(parts), encoding="utf-8")
 print(scope_text, "截图", screens, folder / "功能测试报告.docx")

@@ -12,7 +12,7 @@ ROOT = HERE.parent
 WIN = os.name == "nt"
 CACHE = (
     Path(os.getenv("WEB_QA_HOME", Path.home() / ".cache" / "web-qa-report")).expanduser().resolve()
-    / "v1"
+    / "v2"
 )
 ENV = CACHE / ("py%d%d" % sys.version_info[:2])
 PY = ENV / ("Scripts/python.exe" if WIN else "bin/python")
@@ -37,7 +37,7 @@ def version():
     return subprocess.check_output([cli(), "--version"], text=True, timeout=12).strip()
 
 
-def setup():
+def setup(api_only=False):
     if sys.version_info < (3, 10):
         raise SystemExit("请使用 Python 3.10 或更高版本。")
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -55,6 +55,8 @@ def setup():
         ],
         check=True,
     )
+    if api_only:
+        return subprocess.run([str(PY), str(HERE / "qa.py"), "doctor", "--api"], check=True).returncode
     if not cli() or version().split()[-1] != VERSION:
         npm = shutil.which("npm")
         if not npm:
@@ -90,6 +92,8 @@ def install(host):
             "SKILL.md",
             "agents/openai.yaml",
             "references/plan.md",
+            "references/api.md",
+            "assets/api-demo.json",
             "references/setup.md",
             "assets/report.docx",
             "assets/demo.html",
@@ -99,6 +103,9 @@ def install(host):
             "scripts/" + x
             for x in [
                 "browser.py",
+                "api.py",
+                "openapi.py",
+                "pytest_api.py",
                 "demo.py",
                 "plan.py",
                 "qa",
