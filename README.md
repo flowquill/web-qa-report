@@ -9,15 +9,15 @@
 先准备 Node.js 22.20+、npm、Git 和 Python 3.10+（需支持 venv 与 pip）。在终端执行以下命令，选择要使用的编程助手。
 
 ```bash
-npx skills add wenbin2448/web-qa-report -g
+npx skills add flowquill/web-qa-report -g
 ```
 
 也可以指定一个客户端直接安装。已有同名自定义版本时，请先备份，避免覆盖。
 
 | 客户端 | 安装命令 |
 | --- | --- |
-| Codex | `npx skills add wenbin2448/web-qa-report -g -a codex -y` |
-| Claude Code | `npx skills add wenbin2448/web-qa-report -g -a claude-code -y` |
+| Codex | `npx skills add flowquill/web-qa-report -g -a codex -y` |
+| Claude Code | `npx skills add flowquill/web-qa-report -g -a claude-code -y` |
 
 安装后新开会话。首次运行时，助手会检查环境并按需执行 `setup`，通过 pip 和 npm 安装运行库，并在缺少浏览器时下载 Chrome。需要网络、文件和终端权限。无需额外视觉模型密钥。
 
