@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 
-from browser import equal
 from api import evidence_ok
+from browser import equal
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -30,7 +30,9 @@ require(
     "结果与统计不一致",
 )
 for c in items:
-    require(c["id"].isascii() and c["id"].replace("-", "").replace("_", "").isalnum(), "非法用例编号")
+    require(
+        c["id"].isascii() and c["id"].replace("-", "").replace("_", "").isalnum(), "非法用例编号"
+    )
     require(c["status"] in ("passed", "failed", "blocked"), "未知状态")
     is_api = c.get("driver") == "api"
     for n, s in enumerate(c["steps"], 1):
@@ -67,7 +69,8 @@ for c in items:
         require(any(not x["ok"] for x in c["steps"]), "缺少失败断言")
     if c.get("video"):
         require(
-            c["video"] == "videos/" + c["id"] + ".mp4" and (folder / c["video"]).is_file(), "未找到录像"
+            c["video"] == "videos/" + c["id"] + ".mp4" and (folder / c["video"]).is_file(),
+            "未找到录像",
         )
 start, finish = (datetime.fromisoformat(data[k]) for k in ("started", "finished"))
 total, passed, failed, blocked, screens, mock = (
@@ -75,14 +78,16 @@ total, passed, failed, blocked, screens, mock = (
 )
 done = passed + failed
 ratio = f"{passed / done:.1%}" if done else "—"
-status = dict(passed="通过", failed="失败", blocked="阻塞")
+status = {"passed": "通过", "failed": "失败", "blocked": "阻塞"}
 
 
 apis = sum(c.get("driver") == "api" for c in items)
 driver = "API" if apis == total else ("UI + API" if apis else "agent-browser")
 proof = f"API 用例 {apis} 条，UI 用例 {total - apis} 条，截图 {screens} 张。"
 if data.get("planDigest"):
-    proof += ("验收计划已锁定" if data["locked"] else "验收计划未锁定") + " · " + data["planDigest"][:12]
+    proof += (
+        ("验收计划已锁定" if data["locked"] else "验收计划未锁定") + " · " + data["planDigest"][:12]
+    )
 
 
 def http_line(h):
@@ -127,6 +132,13 @@ def show(val):
 
 def info(vals):
     return "，".join(f"{k} {show(v)}" for k, v in vals.items()) or "未取得读数"
+
+
+def readings(step):
+    # Keep matching fields in the same order, including partial reads on failure.
+    actual = step["actual"]
+    keys = dict.fromkeys([*step["expected"], *actual])
+    return info({k: actual[k] for k in keys if k in actual})
 
 
 def short(s, n=140):
@@ -323,10 +335,89 @@ for i, c in enumerate(items, 1):
         centers=(1, 4, 5),
         bad=None if c["status"] == "passed" else 4,
     )
+
+
+def ui_evidence(case, steps, first):
+    """Keep each screenshot in the same column as its action and readings."""
+    text(new(summ._p, desc), "验收目标　" + short(case["expected"]), 10.5, line=16, post=7)
+    count = len(steps)
+    section = d.sections[-1]
+    available = (section.page_width - section.left_margin - section.right_margin) / 12700
+    column = min(available, 438) / count
+    table = d.add_table(rows=3, cols=count)
+    summ._p.addprevious(table._tbl)
+    widths(table, [column] * count, pad=5)
+    edges = setv(table._tbl.tblPr, "tblBorders")
+    for edge in ("top", "bottom", "left", "right", "insideH", "insideV"):
+        setv(edges, edge, val="single", sz=5, color="CED9E4")
+    for row in table.rows:
+        setv(row._tr.get_or_add_trPr(), "cantSplit", val=1)
+    for col, step in enumerate(steps):
+        n = first + col
+        head, frame, note = (table.cell(r, col) for r in range(3))
+        setv(head._tc.get_or_add_tcPr(), "shd", val="clear", fill="EFF4F9")
+        head.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        heading = f"步骤 {n} / {case['plannedSteps']}　" + short(step["action"], 95)
+        text(head.paragraphs[0], heading, 10, True, line=14, pre=5, post=5, align=center)
+        frame.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        if step["image"]:
+            img = folder / step["image"]
+            with Image.open(img) as pic:
+                w, h = pic.size
+            para = fmt(frame.paragraphs[0], line=None, align=center, pre=4, post=4)
+            para.add_run().add_picture(str(img), width=Pt(min(column - 22, 385 * w / h)))
+        else:
+            text(
+                frame.paragraphs[0],
+                "本步骤无可用截图。",
+                10,
+                False,
+                red,
+                align=center,
+                pre=5,
+                post=5,
+            )
+        note.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+        caption = f"图 {case['id']}-{n:02}" if step["image"] else f"步骤 {n}"
+        caption += "　" + ("步骤通过" if step["ok"] else label(case))
+        text(
+            note.paragraphs[0],
+            caption,
+            9.5,
+            True,
+            grey if step["ok"] else red,
+            align=center,
+            line=14,
+            pre=4,
+            post=3,
+        )
+        text(
+            note.add_paragraph(),
+            "预期　" + short(info(step["expected"]), 100),
+            9.5,
+            line=13,
+            post=3,
+        )
+        text(
+            note.add_paragraph(),
+            "实测　" + short(readings(step), 100),
+            9.5,
+            False,
+            blue if step["ok"] else red,
+            line=13,
+            post=5,
+        )
+        if not step["ok"] and case["reason"]:
+            text(note.add_paragraph(), short(case["reason"], 75), 9.5, True, red, line=13, post=5)
+
+
 fmt(sep, line=2)
 page = 0
 for c in items:
-    for i, s in enumerate(c["steps"] or [None], 1):
+    steps = c["steps"] or [None]
+    stride = 1 if c.get("driver") == "api" else 2
+    for offset in range(0, len(steps), stride):
+        i, s = offset + 1, steps[offset]
         text(
             new(summ._p, gtitle),
             c["group"] + "　/　" + c["id"] + "　" + c["title"],
@@ -345,6 +436,9 @@ for c in items:
             text(new(summ._p, desc), "预期　" + c["expected"], 11, line=17)
             text(new(summ._p, desc), "阻塞　" + c["reason"], 11, True, red, line=17, pre=5)
             continue
+        if c.get("driver") != "api":
+            ui_evidence(c, steps[offset : offset + stride], i)
+            continue
         text(
             new(summ._p, desc),
             f"步骤 {i} / {c['plannedSteps']}　" + short(s["action"], 95),
@@ -353,68 +447,35 @@ for c in items:
             line=17,
             post=6,
         )
-        if c.get("driver") == "api":
-            text(new(summ._p, desc), short(http_line(s["http"])), 11, True, blue, line=18, post=10)
-            text(new(summ._p, desc), "验收目标　" + short(c["expected"]), 10.5, line=17, post=7)
-            rows = list(checks(s))
-            t = d.add_table(rows=len(rows) + 1, cols=4)
-            summ._p.addprevious(t._tbl)
-            widths(t, [160, 100, 100, 54], pad=5)
-            line(t, 0, ["断言", "预期", "实测", "判定"], header=True, ht=25, sz=11)
-            setv(t.rows[0]._tr.get_or_add_trPr(), "tblHeader", val=1)
-            for j, row in enumerate(rows, 1):
-                line(
-                    t,
-                    j,
-                    [short(v, 85) for v in row],
-                    ht=27,
-                    sz=10,
-                    centers=(1, 2, 3),
-                    bad=3 if row[3] != "通过" else None,
-                )
-            if not s["ok"]:
-                text(new(summ._p, desc), short(c["reason"]), 10.5, True, red, line=17, pre=10)
-            text(
-                new(summ._p, desc),
-                "仅展示断言读数。未保存认证信息和原始响应。",
-                9.5,
-                False,
-                grey,
-                line=16,
-                pre=9,
+        text(new(summ._p, desc), short(http_line(s["http"])), 11, True, blue, line=18, post=10)
+        text(new(summ._p, desc), "验收目标　" + short(c["expected"]), 10.5, line=17, post=7)
+        rows = list(checks(s))
+        t = d.add_table(rows=len(rows) + 1, cols=4)
+        summ._p.addprevious(t._tbl)
+        widths(t, [160, 100, 100, 54], pad=5)
+        line(t, 0, ["断言", "预期", "实测", "判定"], header=True, ht=25, sz=11)
+        setv(t.rows[0]._tr.get_or_add_trPr(), "tblHeader", val=1)
+        for j, row in enumerate(rows, 1):
+            line(
+                t,
+                j,
+                [short(v, 85) for v in row],
+                ht=27,
+                sz=10,
+                centers=(1, 2, 3),
+                bad=3 if row[3] != "通过" else None,
             )
-            continue
-        text(new(summ._p, desc), "预期　" + short(info(s["expected"]), 100), 10.5, line=16, post=3)
+        if not s["ok"]:
+            text(new(summ._p, desc), short(c["reason"]), 10.5, True, red, line=17, pre=10)
         text(
             new(summ._p, desc),
-            "实测　" + short(info(s["actual"]), 100),
-            10.5,
+            "仅展示断言读数。未保存认证信息和原始响应。",
+            9.5,
             False,
-            blue if s["ok"] else red,
+            grey,
             line=16,
-            post=4,
+            pre=9,
         )
-        if not s["ok"]:
-            text(new(summ._p, desc), short(c["reason"], 75), 10.5, True, red, line=16, post=4)
-        if s["image"]:
-            img = folder / s["image"]
-            with Image.open(img) as pic:
-                w, h = pic.size
-            para = fmt(new(summ._p, desc), line=None, align=center, pre=5)
-            para.clear()
-            para.add_run().add_picture(str(img), width=Pt(min(414, 385 * w / h)))
-            text(
-                new(summ._p, desc),
-                f"图 {c['id']}-{i:02}　" + ("步骤通过" if s["ok"] else label(c)),
-                9.5,
-                False,
-                grey,
-                line=14,
-                align=center,
-                pre=4,
-            )
-        else:
-            text(new(summ._p, desc), "本步骤无可用截图。", 10.5, False, red, line=16)
 for p in (spacer, gtitle, ctitle, desc):
     body.remove(p._p)
 text(summ, "测试总结", 17, True, line=27, post=12, br=True)
@@ -469,7 +530,13 @@ parts = [
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src 'self' file:; style-src 'unsafe-inline'">
 <style>body{font:16px/1.7 system-ui,sans-serif;color:#173146;max-width:960px;margin:3em auto;padding:0 18px;background:#f6f8fa}
 h1{line-height:1.3}small,figcaption{color:#56657a}a{color:#075550}section{margin:22px 0;padding:18px 25px;border:1px solid #d9e2eb;background:#fff;border-radius:12px}figure{margin:14px 0 0;border-top:1px solid #e2e7ed}
-img,video{max-width:100%;max-height:530px;display:block;margin:auto}figcaption{text-align:center}b{color:#066754}b.failed{color:#ae1d16}b.blocked{color:#855409}p,h3{overflow-wrap:anywhere}nav a{margin-right:15px}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{overflow-wrap:anywhere;text-align:left;padding:8px;border-bottom:1px solid #dde6ec}th{background:#edf4f5}td:last-child{font-weight:bold;color:#066754}td.warn:last-child{color:#ae1d16}summary{cursor:pointer}h2{font-size:21px}</style>""",
+img,video{max-width:100%;max-height:530px;display:block;margin:auto}figcaption{text-align:center}b{color:#066754}b.failed{color:#ae1d16}b.blocked{color:#855409}p,h3{overflow-wrap:anywhere}nav a{margin-right:15px}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{overflow-wrap:anywhere;text-align:left;padding:8px;border-bottom:1px solid #dde6ec}th{background:#edf4f5}td:last-child{font-weight:bold;color:#066754}td.warn:last-child{color:#ae1d16}summary{cursor:pointer}h2{font-size:21px}.steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.steps figure:last-child:nth-child(odd){grid-column:1/-1}
+.steps figure{display:flex;flex-direction:column}
+.steps figure img{margin:auto auto 0}
+.steps figcaption{margin-top:6px}
+@media(max-width:680px){.steps{grid-template-columns:minmax(0,1fr)}}
+</style>""",
     f"<title>{e(brand)} · 功能测试报告</title><small>{e(data['id'])}　/　{e(env)}　/　{e(start.isoformat(timespec='seconds'))}</small><h1>{e(brand)}功能测试报告</h1><p>{e(scope_text)}已判定通过率 {ratio}。</p><p>{e(proof)}</p>",
 ]
 parts.extend("<p>" + e(x) + "</p>" for x in data["notes"])
@@ -490,8 +557,11 @@ for c in items:
             parts.append("<p><strong>" + e(note) + "</strong></p>")
     if c.get("video"):
         parts.append(f'<video controls preload="none" src="{e(c["video"])}"></video>')
+    is_ui = c.get("driver") != "api"
+    if is_ui:
+        parts.append('<div class="steps">')
     for s in c["steps"]:
-        if c.get("driver") == "api":
+        if not is_ui:
             parts.append(
                 f"<figure><h3>步骤 {s['seq']}　{e(s['action'])}</h3><p>{e(http_line(s['http']))}</p><table><thead><tr><th>断言</th><th>预期</th><th>实测</th><th>判定</th></tr></thead><tbody>"
             )
@@ -503,7 +573,7 @@ for c in items:
             parts.append("</tbody></table></figure>")
             continue
         parts.append(
-            f"<figure><h3>步骤 {s['seq']}　{e(s['action'])}</h3><p>预期　{e(info(s['expected']))}<br>实测　{e(info(s['actual']))}</p>"
+            f"<figure><h3>步骤 {s['seq']}　{e(s['action'])}</h3><p>预期　{e(info(s['expected']))}<br>实测　{e(readings(s))}</p>"
         )
         if s["image"]:
             img = b64encode((folder / s["image"]).read_bytes()).decode()
@@ -511,6 +581,8 @@ for c in items:
                 f'<img loading="lazy" alt="{e(s["action"])}" src="data:image/png;base64,{img}"><figcaption>图 {e(c["id"])}-{s["seq"]:02}</figcaption>'
             )
         parts.append("</figure>")
+    if is_ui:
+        parts.append("</div>")
     parts.append("</section>")
 parts.append(
     f"<small>{e(data['tool'])}　·　{e(data['module'])}　·　计划文件 SHA-256 {e(data['planSha256'][:12])}</small></html>"
